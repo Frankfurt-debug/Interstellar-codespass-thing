@@ -49,6 +49,48 @@ document.addEventListener("DOMContentLoaded", event => {
     createNewTab();
     Load();
   });
+  // The iframe sandbox intentionally omits allow-popups, so any link or form
+  // that targets a new browsing context (target="_blank", or a name with no
+  // matching frame) gets silently blocked by the browser itself. Filtering
+  // extensions watch for exactly that "frame tried to spawn a browsing
+  // context" event as a proxy signature, so nothing here is ever allowed to
+  // ask the browser for a real new window - everything gets routed into the
+  // app's own tab system (or kept in the same frame) instead.
+  function hardenNavigation(iframe, openInNewTab) {
+    const doc = iframe.contentDocument;
+    if (!doc) return;
+    const escapesFrame = target => {
+      if (!target) return false;
+      const t = target.toLowerCase();
+      if (t === "_self" || t === "_parent" || t === "_top") return false;
+      if (t !== "_blank" && doc.getElementsByName(target).length) return false;
+      return true;
+    };
+    const interceptLinkEscape = event => {
+      const anchor = event.target && event.target.closest && event.target.closest("a[href]");
+      if (!anchor || !escapesFrame(anchor.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const prefix = `${window.location.origin}/a/`;
+      const path = anchor.href.startsWith(prefix)
+        ? anchor.href.slice(window.location.origin.length)
+        : `/a/${__uv$config.encodeUrl(anchor.href)}`;
+      sessionStorage.setItem("URL", path);
+      createNewTab();
+    };
+    doc.addEventListener("click", interceptLinkEscape, true);
+    doc.addEventListener("auxclick", interceptLinkEscape, true);
+    doc.addEventListener(
+      "submit",
+      event => {
+        const form = event.target;
+        if (form && form.tagName === "FORM" && escapesFrame(form.target)) {
+          form.target = "_self";
+        }
+      },
+      true,
+    );
+  }
   function createNewTab() {
     const newTab = document.createElement("li");
     const tabTitle = document.createElement("span");
@@ -86,11 +128,13 @@ document.addEventListener("DOMContentLoaded", event => {
       } else {
         tabTitle.textContent = title;
       }
-      newIframe.contentWindow.open = url => {
+      const openInNewTab = url => {
         sessionStorage.setItem("URL", `/a/${__uv$config.encodeUrl(url)}`);
         createNewTab();
         return null;
       };
+      newIframe.contentWindow.open = openInNewTab;
+      hardenNavigation(newIframe, openInNewTab);
       if (newIframe.contentDocument.documentElement.outerHTML.trim().length > 0) {
         Load();
       }
