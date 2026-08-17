@@ -122,8 +122,101 @@ app.use((err, req, res, next) => {
   res.status(500).sendFile(path.join(__dirname, "static", "404.html"));
 });
 
+// The bare server describes itself in two places: a manifest at the root of
+// its prefix naming the software, version and repository, and error bodies
+// carrying a stack trace with the package name and on-disk paths. Either one
+// identifies the deployment to anything that probes the endpoint. Both are
+// small JSON documents, so they are rewritten below; proxied traffic is never
+// buffered.
+const BARE_PREFIX = "/ca/";
+
+function isBareManifestRequest(req) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return false;
+  }
+  const host = req.headers.host || "localhost";
+  const { pathname } = new URL(req.url, `http://${host}`);
+  return pathname === BARE_PREFIX || pathname === BARE_PREFIX.slice(0, -1);
+}
+
+// Returns the body to send instead, or null to leave the response alone.
+function sanitizeBareJson(body) {
+  let payload;
+  try {
+    payload = JSON.parse(body.toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (payload === null || typeof payload !== "object") {
+    return null;
+  }
+  // The manifest: the bare client reads nothing but `versions`.
+  if (Array.isArray(payload.versions)) {
+    return Buffer.from(JSON.stringify({ versions: payload.versions }));
+  }
+  // An error: keep the code and message the client may surface, drop the trace.
+  if (typeof payload.stack === "string") {
+    const { stack, ...rest } = payload;
+    return Buffer.from(JSON.stringify(rest));
+  }
+  return null;
+}
+
+function sanitizeBareResponse(res, { alwaysBuffer = false } = {}) {
+  const writeHead = res.writeHead.bind(res);
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+
+  const chunks = [];
+  let buffering = alwaysBuffer;
+  let status = 200;
+  let headers = {};
+
+  res.writeHead = (code, ...rest) => {
+    status = code;
+    const last = rest[rest.length - 1];
+    if (last && typeof last === "object") {
+      headers = { ...headers, ...last };
+    }
+    if (!alwaysBuffer) {
+      const type = String(
+        headers["content-type"] || res.getHeader("content-type") || "",
+      );
+      buffering = code >= 400 && type.includes("json");
+      if (!buffering) {
+        // Ordinary proxied traffic: hand the response back untouched.
+        res.write = write;
+        res.end = end;
+        return writeHead(code, ...rest);
+      }
+    }
+    return res;
+  };
+
+  res.write = chunk => {
+    if (chunk) {
+      chunks.push(Buffer.from(chunk));
+    }
+    return true;
+  };
+
+  res.end = chunk => {
+    if (chunk && typeof chunk !== "function") {
+      chunks.push(Buffer.from(chunk));
+    }
+    const body = Buffer.concat(chunks);
+    const sanitized = sanitizeBareJson(body) || body;
+    headers["content-length"] = String(sanitized.byteLength);
+    writeHead(status, headers);
+    return end(sanitized);
+  };
+}
+
 server.on("request", (req, res) => {
   if (bareServer.shouldRoute(req)) {
+    sanitizeBareResponse(res, {
+      alwaysBuffer: isBareManifestRequest(req),
+    });
     bareServer.routeRequest(req, res);
   } else {
     app(req, res);

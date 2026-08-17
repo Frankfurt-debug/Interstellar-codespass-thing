@@ -1,6 +1,6 @@
 // i.js
 window.addEventListener("load", () => {
-  navigator.serviceWorker.register("../sw.js?v=2025-04-15", {
+  navigator.serviceWorker.register("../sw.js?v=2026-08-17", {
     scope: "/a/",
   });
 });
@@ -46,7 +46,7 @@ function processUrl(value, path) {
   const dy = localStorage.getItem("dy");
 
   if (dy === "true") {
-    window.location.href = `/a/q/${__uv$config.encodeUrl(url)}`;
+    window.location.href = dynamicPath(url);
   } else if (path) {
     location.href = path;
   } else {
@@ -62,8 +62,16 @@ function blank(value) {
   processUrl(value);
 }
 
+// Dynamic encodes with its own codec inside the service worker, so hand it the
+// plain URL through its route endpoint and let it build the path. That keeps
+// the two sides from drifting apart, and the worker answers this itself rather
+// than putting the URL on the network.
+function dynamicPath(url) {
+  return `/a/q/route?url=${encodeURIComponent(url)}`;
+}
+
 function dy(value) {
-  processUrl(value, `/a/q/${__uv$config.encodeUrl(value)}`);
+  processUrl(value, dynamicPath(value));
 }
 
 function isUrl(val = "") {

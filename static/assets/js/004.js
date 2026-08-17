@@ -176,7 +176,7 @@ document.addEventListener("DOMContentLoaded", event => {
 // Splash texts
 const SplashT = [
   "Over 8 Million Users since 2023",
-  "Fastest growing proxy server",
+  "The fastest way to get where you're going",
   "Made by xBubbo",
   "Check out discord.gg/interstellar :)",
   "Thanks for using the site",

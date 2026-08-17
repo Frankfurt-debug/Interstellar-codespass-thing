@@ -1,6 +1,6 @@
 // t.js
 window.addEventListener("load", () => {
-  navigator.serviceWorker.register("../sw.js?v=2025-04-15", { scope: "/a/" });
+  navigator.serviceWorker.register("../sw.js?v=2026-08-17", { scope: "/a/" });
   const form = document.getElementById("fv");
   const input = document.getElementById("iv");
   if (form && input) {
@@ -363,38 +363,26 @@ function Load() {
     activeIframe.contentWindow.document.readyState === "complete"
   ) {
     const website = activeIframe.contentWindow.document.location.href;
-    if (website.includes("/a/")) {
+    // The dynamic prefix has to be tested first: "/a/q/..." matches "/a/" too.
+    if (website.includes("/a/q/")) {
+      const websitePath = website
+        .replace(window.location.origin, "")
+        .replace("/a/q/", "");
+      localStorage.setItem("decoded", websitePath);
+      // Dynamic encodes inside its service worker, so show the URL this tab
+      // was opened with rather than trying to decode the path here.
+      document.getElementById("iv").value =
+        activeIframe.dataset.tabUrl || websitePath;
+    } else if (website.includes("/a/")) {
       const websitePath = website
         .replace(window.location.origin, "")
         .replace("/a/", "");
       localStorage.setItem("decoded", websitePath);
-      const decodedValue = decodeXor(websitePath);
-      document.getElementById("iv").value = decodedValue;
-    } else if (website.includes("/a/q/")) {
-      const websitePath = website
-        .replace(window.location.origin, "")
-        .replace("/a/q/", "");
-      const decodedValue = decodeXor(websitePath);
-      localStorage.setItem("decoded", websitePath);
-      document.getElementById("iv").value = decodedValue;
+      document.getElementById("iv").value = __uv$config.decodeUrl(websitePath);
     } else {
       const websitePath = website.replace(window.location.origin, "");
       document.getElementById("iv").value = websitePath;
       localStorage.setItem("decoded", websitePath);
     }
   }
-}
-function decodeXor(input) {
-  if (!input) {
-    return input;
-  }
-  const [str, ...search] = input.split("?");
-  return (
-    decodeURIComponent(str)
-      .split("")
-      .map((char, ind) =>
-        ind % 2 ? String.fromCharCode(char.charCodeAt(Number.NaN) ^ 2) : char,
-      )
-      .join("") + (search.length ? `?${search.join("?")}` : "")
-  );
 }

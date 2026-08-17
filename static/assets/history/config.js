@@ -1,6 +1,9 @@
 self.__dynamic$config = {
 	prefix: "/a/q/",
-	encoding: "xor",
+	// "xor" is reversible with a three line function, which puts the
+	// destination in plain sight in the request path. "aes" is keyed and
+	// salted, so the same URL does not even produce the same path twice.
+	encoding: "aes",
 	mode: "production",
 	logLevel: 0,
 	bare: {
@@ -15,10 +18,10 @@ self.__dynamic$config = {
 	assets: {
 		prefix: "/assets/history/",
 		files: {
-			handler: "handler.js?v=2025-04-15",
-			client: "client.js?v=12",
-			worker: "worker.js?v=12",
-			config: "config.js?v=2025-04-15",
+			handler: "handler.js?v=2026-08-17",
+			client: "client.js?v=2026-08-17",
+			worker: "worker.js?v=2026-08-17",
+			config: "config.js?v=2026-08-17",
 			inject: "",
 		},
 	},
