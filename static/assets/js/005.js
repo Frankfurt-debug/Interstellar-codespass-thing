@@ -43,6 +43,7 @@ function processUrl(value, path) {
   }
 
   sessionStorage.setItem("GoUrl", __uv$config.encodeUrl(url));
+  sessionStorage.setItem("GoUrlReal", url);
   const dy = localStorage.getItem("dy");
 
   if (dy === "true") {

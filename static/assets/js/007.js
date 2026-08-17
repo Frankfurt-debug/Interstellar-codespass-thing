@@ -15,6 +15,7 @@ window.addEventListener("load", () => {
   }
   function processUrl(url) {
     sessionStorage.setItem("GoUrl", __uv$config.encodeUrl(url));
+    sessionStorage.setItem("GoUrlReal", url);
     const iframeContainer = document.getElementById("frame-container");
     const activeIframe = Array.from(iframeContainer.querySelectorAll("iframe")).find(
       iframe => iframe.classList.contains("active"),
@@ -78,6 +79,19 @@ document.addEventListener("DOMContentLoaded", event => {
         ? href.slice(window.location.origin.length)
         : `/a/${__uv$config.encodeUrl(href)}`;
     };
+    // If href wasn't already proxied, it IS the real destination URL. If it
+    // was, only the UV codec ("/a/", not "/a/q/") can be decoded back
+    // client-side - Dynamic's AES encoding is one-way without the server.
+    const resolveRealUrl = (href, path) => {
+      const prefix = `${window.location.origin}/a/`;
+      if (!href.startsWith(prefix)) return href;
+      if (path.startsWith("/a/q/")) return null;
+      try {
+        return __uv$config.decodeUrl(path.slice(3));
+      } catch {
+        return null;
+      }
+    };
     const interceptClick = event => {
       const anchor = event.target && event.target.closest && event.target.closest("a[href]");
       if (!anchor) return;
@@ -90,11 +104,22 @@ document.addEventListener("DOMContentLoaded", event => {
       event.stopPropagation();
       event.stopImmediatePropagation();
       const path = toProxiedPath(anchor.href);
+      const realUrl = resolveRealUrl(anchor.href, path);
       if (event.type === "auxclick" || escapesFrame(anchor.target)) {
         sessionStorage.setItem("URL", path);
+        if (realUrl) {
+          sessionStorage.setItem("URLReal", realUrl);
+        } else {
+          sessionStorage.removeItem("URLReal");
+        }
         createNewTab();
       } else {
         iframe.src = path;
+        if (realUrl) {
+          iframe.dataset.tabUrl = realUrl;
+        } else {
+          delete iframe.dataset.tabUrl;
+        }
       }
     };
     doc.addEventListener("click", interceptClick, true);
@@ -149,6 +174,7 @@ document.addEventListener("DOMContentLoaded", event => {
       }
       const openInNewTab = url => {
         sessionStorage.setItem("URL", `/a/${__uv$config.encodeUrl(url)}`);
+        sessionStorage.setItem("URLReal", url);
         createNewTab();
         return null;
       };
@@ -160,7 +186,9 @@ document.addEventListener("DOMContentLoaded", event => {
       Load();
     });
     const goUrl = sessionStorage.getItem("GoUrl");
+    const goUrlReal = sessionStorage.getItem("GoUrlReal");
     const url = sessionStorage.getItem("URL");
+    const urlReal = sessionStorage.getItem("URLReal");
 
     if (tabCounter === 0 || tabCounter === 1) {
       if (goUrl !== null) {
@@ -168,6 +196,7 @@ document.addEventListener("DOMContentLoaded", event => {
           newIframe.src = window.location.origin + goUrl;
         } else {
           newIframe.src = `${window.location.origin}/a/${goUrl}`;
+          if (goUrlReal) newIframe.dataset.tabUrl = goUrlReal;
         }
       } else {
         newIframe.src = "/";
@@ -175,12 +204,15 @@ document.addEventListener("DOMContentLoaded", event => {
     } else if (tabCounter > 1) {
       if (url !== null) {
         newIframe.src = window.location.origin + url;
+        if (urlReal) newIframe.dataset.tabUrl = urlReal;
         sessionStorage.removeItem("URL");
+        sessionStorage.removeItem("URLReal");
       } else if (goUrl !== null) {
         if (goUrl.includes("/e/")) {
           newIframe.src = window.location.origin + goUrl;
         } else {
           newIframe.src = `${window.location.origin}/a/${goUrl}`;
+          if (goUrlReal) newIframe.dataset.tabUrl = goUrlReal;
         }
       } else {
         newIframe.src = "/";
@@ -426,6 +458,7 @@ function Load() {
     activeIframe.contentWindow.document.readyState === "complete"
   ) {
     const website = activeIframe.contentWindow.document.location.href;
+    let realUrl;
     // The dynamic prefix has to be tested first: "/a/q/..." matches "/a/" too.
     if (website.includes("/a/q/")) {
       const websitePath = website
@@ -434,18 +467,47 @@ function Load() {
       localStorage.setItem("decoded", websitePath);
       // Dynamic encodes inside its service worker, so show the URL this tab
       // was opened with rather than trying to decode the path here.
-      document.getElementById("iv").value =
-        activeIframe.dataset.tabUrl || websitePath;
+      realUrl = activeIframe.dataset.tabUrl || websitePath;
     } else if (website.includes("/a/")) {
       const websitePath = website
         .replace(window.location.origin, "")
         .replace("/a/", "");
       localStorage.setItem("decoded", websitePath);
-      document.getElementById("iv").value = __uv$config.decodeUrl(websitePath);
+      realUrl = activeIframe.dataset.tabUrl || __uv$config.decodeUrl(websitePath);
     } else {
-      const websitePath = website.replace(window.location.origin, "");
-      document.getElementById("iv").value = websitePath;
-      localStorage.setItem("decoded", websitePath);
+      realUrl = website.replace(window.location.origin, "");
+      localStorage.setItem("decoded", realUrl);
     }
+    document.getElementById("iv").value = realUrl;
+    updateCopyLinkButton(realUrl);
   }
+}
+// Copy Link
+function updateCopyLinkButton(realUrl) {
+  const copyButton = document.getElementById("copy-link");
+  if (!copyButton) return;
+  copyButton.dataset.url = realUrl || "";
+  copyButton.title = realUrl ? `Copy link: ${realUrl}` : "Copy link";
+}
+async function copyLink() {
+  const copyButton = document.getElementById("copy-link");
+  const url = copyButton && copyButton.dataset.url;
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    const iv = document.getElementById("iv");
+    iv.select();
+    document.execCommand("copy");
+  }
+  const icon = copyButton.querySelector("i");
+  const original = icon.className;
+  icon.className = "fa-solid fa-check";
+  setTimeout(() => {
+    icon.className = original;
+  }, 1200);
+}
+const copyLinkButton = document.getElementById("copy-link");
+if (copyLinkButton) {
+  copyLinkButton.addEventListener("click", copyLink);
 }
