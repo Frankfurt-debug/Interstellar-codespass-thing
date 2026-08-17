@@ -56,6 +56,12 @@ document.addEventListener("DOMContentLoaded", event => {
   // context" event as a proxy signature, so nothing here is ever allowed to
   // ask the browser for a real new window - everything gets routed into the
   // app's own tab system (or kept in the same frame) instead.
+  //
+  // Every same-frame link click is also forced through a full iframe.src
+  // reassignment rather than left to the browser's native in-place
+  // navigation, so a site's own client-side router can never take over a
+  // click and soft-navigate in place - every click behaves exactly like
+  // pasting that URL into the address bar from scratch.
   function hardenNavigation(iframe, openInNewTab) {
     const doc = iframe.contentDocument;
     if (!doc) return;
@@ -66,20 +72,33 @@ document.addEventListener("DOMContentLoaded", event => {
       if (t !== "_blank" && doc.getElementsByName(target).length) return false;
       return true;
     };
-    const interceptLinkEscape = event => {
+    const toProxiedPath = href => {
+      const prefix = `${window.location.origin}/a/`;
+      return href.startsWith(prefix)
+        ? href.slice(window.location.origin.length)
+        : `/a/${__uv$config.encodeUrl(href)}`;
+    };
+    const interceptClick = event => {
       const anchor = event.target && event.target.closest && event.target.closest("a[href]");
-      if (!anchor || !escapesFrame(anchor.target)) return;
+      if (!anchor) return;
+      const rawHref = anchor.getAttribute("href") || "";
+      if (!rawHref || rawHref.startsWith("#") || /^(javascript|mailto|tel|sms):/i.test(rawHref)) {
+        // In-page anchors and non-navigational schemes behave natively.
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      const prefix = `${window.location.origin}/a/`;
-      const path = anchor.href.startsWith(prefix)
-        ? anchor.href.slice(window.location.origin.length)
-        : `/a/${__uv$config.encodeUrl(anchor.href)}`;
-      sessionStorage.setItem("URL", path);
-      createNewTab();
+      event.stopImmediatePropagation();
+      const path = toProxiedPath(anchor.href);
+      if (event.type === "auxclick" || escapesFrame(anchor.target)) {
+        sessionStorage.setItem("URL", path);
+        createNewTab();
+      } else {
+        iframe.src = path;
+      }
     };
-    doc.addEventListener("click", interceptLinkEscape, true);
-    doc.addEventListener("auxclick", interceptLinkEscape, true);
+    doc.addEventListener("click", interceptClick, true);
+    doc.addEventListener("auxclick", interceptClick, true);
     doc.addEventListener(
       "submit",
       event => {
